@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "9949276748",
+    "project_id": "smart-waste-management-s-87aa6",
+    "storage_bucket": "smart-waste-management-s-87aa6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:9949276748:android:937105ff6dc88d816aa2e9",
+        "android_client_info": {
+          "package_name": "chicago.coders"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFRb7kHTWrTgo5RmjTEtyKNnjl0rutfZM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

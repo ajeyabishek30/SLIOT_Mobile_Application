@@ -1,5 +1,6 @@
-import 'dart:io';
-
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -8,8 +9,48 @@ import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-void main() {
+import 'firebase_options.dart';
+
+const String _firebaseProjectId = 'smart-waste-management-s-87aa6';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await _initializeFirebase();
   runApp(const SmartWasteDriverApp());
+}
+
+Future<void> _initializeFirebase() async {
+  try {
+    if (kIsWeb) {
+      final app = await Firebase.initializeApp(options: DefaultFirebaseOptions.web);
+      FirebaseDatabase.instanceFor(
+        app: app,
+        databaseURL: 'https://$_firebaseProjectId-default-rtdb.firebaseio.com',
+      );
+      debugPrint('Firebase connected for project $_firebaseProjectId (web)');
+      return;
+    }
+
+    final app = await Firebase.initializeApp();
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      debugPrint(
+        'Linux desktop run detected: Firebase Realtime Database is not configured for Linux in this app.',
+      );
+      debugPrint('Use Android/iOS device, or run on Chrome with web Firebase options.');
+      return;
+    }
+
+    FirebaseDatabase.instanceFor(
+      app: app,
+      databaseURL: 'https://$_firebaseProjectId-default-rtdb.firebaseio.com',
+    );
+    debugPrint('Firebase connected for project $_firebaseProjectId');
+  } on FirebaseException catch (error) {
+    debugPrint('Firebase initialization failed: ${error.message}');
+    debugPrint('Add platform Firebase config files (google-services.json / GoogleService-Info.plist).');
+  } catch (error) {
+    debugPrint('Firebase initialization failed: $error');
+  }
 }
 
 enum BinStatus { empty, almostFull, full, collected }
@@ -52,7 +93,7 @@ class SmartWasteDriverApp extends StatefulWidget {
 }
 
 class _SmartWasteDriverAppState extends State<SmartWasteDriverApp> {
-  static const String defaultUsername = '@deiver1';
+  static const String defaultUsername = '@driver1';
   static const String defaultPassword = 'driver30';
 
   ThemeMode _themeMode = ThemeMode.light;
@@ -402,11 +443,23 @@ class _DriverHomePageState extends State<DriverHomePage> {
                       padding: const EdgeInsets.only(top: 8),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          File(photoPath!),
-                          width: double.infinity,
-                          height: 140,
-                          fit: BoxFit.cover,
+                        child: FutureBuilder<Uint8List>(
+                          future: XFile(photoPath!).readAsBytes(),
+                          builder: (context, snapshot) {
+                            if (snapshot.hasData) {
+                              return Image.memory(
+                                snapshot.data!,
+                                width: double.infinity,
+                                height: 140,
+                                fit: BoxFit.cover,
+                              );
+                            }
+                            return const SizedBox(
+                              width: double.infinity,
+                              height: 140,
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          },
                         ),
                       ),
                     ),

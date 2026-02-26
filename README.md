@@ -32,3 +32,17 @@ Flutter driver application for Smart Waste Management System.
 - Current app uses sample Colombo bin coordinates.
 - Login/auth, notifications, and route assignment are mocked locally for MVP.
 - You can replace sample data in `lib/main.dart` with live backend + IoT APIs.
+
+## Firebase Realtime Database setup
+
+Project ID used by this app: `smart-waste-management-s-87aa6`
+
+1. Add `google-services.json` to `android/app/` from Firebase Console.
+2. Add `GoogleService-Info.plist` to `ios/Runner/` from Firebase Console.
+3. Ensure Realtime Database is created in Firebase Console (Build → Realtime Database).
+4. Run:
+	- `flutter pub get`
+	- `flutter run`
+
+The app initializes Firebase on startup and uses this default Realtime Database URL:
+`https://smart-waste-management-s-87aa6-default-rtdb.firebaseio.com`
