@@ -10,18 +10,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sliot_mobile/main.dart';
 
 void main() {
-  testWidgets('opening page loads and navigates to dashboard', (WidgetTester tester) async {
-    await tester.pumpWidget(const SmartWasteApp());
+  testWidgets('login screen renders key fields', (WidgetTester tester) async {
+    await tester.pumpWidget(const SmartWasteDriverApp());
 
     expect(find.text('Smart Waste Management System'), findsAtLeastNWidgets(1));
-    expect(find.text('Open Dashboard'), findsOneWidget);
-
-    await tester.tap(find.text('Open Dashboard'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Smart Waste Route Dashboard'), findsOneWidget);
-    expect(find.text('Medium'), findsAtLeastNWidgets(1));
-    expect(find.text('High'), findsAtLeastNWidgets(1));
-    expect(find.text('Full'), findsAtLeastNWidgets(1));
+    expect(find.text('Driver Login'), findsOneWidget);
+    expect(find.text('Login'), findsOneWidget);
+    expect(find.text('Driver Username'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
   });
 }

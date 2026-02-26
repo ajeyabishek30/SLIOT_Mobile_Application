@@ -1,16 +1,25 @@
-# SLIOT Smart Waste Mobile
+# SLIOT Smart Waste Driver App
 
-Flutter MVP for your project proposal: monitoring waste-bin status and showing a map route based on bin priority.
+Flutter driver application for Smart Waste Management System.
 
 ## Features
 
-- Opening page with app title: `Smart Waste Management System`
+- Driver login and authentication (local MVP login flow)
+- View assigned route for the day
+- Live map with bin locations and truck marker
+- Bin statuses: `Full`, `Almost Full`, `Empty`, `Collected`
+- Navigation to next bin via Google Maps integration
+- Mark bins as `Collected`
+- Report issues:
+	- Bin damaged
+	- Road blocked
+	- Bin not accessible
+- Upload photo when reporting a damaged bin
+- Receive notifications for new route and emergency pickup
+- View daily collection summary
+- GPS tracking of truck location (update current location)
+- Logout
 - Light and dark mode toggle
-- Bin statuses: `Low`, `Medium`, `High`, `Full`
-- Status filter chips to include/exclude bins for collection
-- Route generation from truck depot to selected bins
-- Priority-first routing (`Full` > `High` > `Medium`) with nearest-next hop
-- OpenStreetMap visualization using `flutter_map`
 
 ## Run
 
@@ -21,4 +30,5 @@ Flutter MVP for your project proposal: monitoring waste-bin status and showing a
 ## Notes
 
 - Current app uses sample Colombo bin coordinates.
-- You can replace sample data in `lib/main.dart` with live IoT data/API later.
+- Login/auth, notifications, and route assignment are mocked locally for MVP.
+- You can replace sample data in `lib/main.dart` with live backend + IoT APIs.
