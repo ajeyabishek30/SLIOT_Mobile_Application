@@ -1,5 +1,7 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -11,8 +13,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'firebase_options.dart';
 
-const String _firebaseProjectId = 'smart-waste-management-s-87aa6';
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await _initializeFirebase();
@@ -22,29 +22,13 @@ Future<void> main() async {
 Future<void> _initializeFirebase() async {
   try {
     if (kIsWeb) {
-      final app = await Firebase.initializeApp(options: DefaultFirebaseOptions.web);
-      FirebaseDatabase.instanceFor(
-        app: app,
-        databaseURL: 'https://$_firebaseProjectId-default-rtdb.firebaseio.com',
-      );
-      debugPrint('Firebase connected for project $_firebaseProjectId (web)');
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.web);
+      debugPrint('Firebase connected (web)');
       return;
     }
 
-    final app = await Firebase.initializeApp();
-    if (defaultTargetPlatform == TargetPlatform.linux) {
-      debugPrint(
-        'Linux desktop run detected: Firebase Realtime Database is not configured for Linux in this app.',
-      );
-      debugPrint('Use Android/iOS device, or run on Chrome with web Firebase options.');
-      return;
-    }
-
-    FirebaseDatabase.instanceFor(
-      app: app,
-      databaseURL: 'https://$_firebaseProjectId-default-rtdb.firebaseio.com',
-    );
-    debugPrint('Firebase connected for project $_firebaseProjectId');
+    await Firebase.initializeApp();
+    debugPrint('Firebase connected');
   } on FirebaseException catch (error) {
     debugPrint('Firebase initialization failed: ${error.message}');
     debugPrint('Add platform Firebase config files (google-services.json / GoogleService-Info.plist).');
@@ -283,24 +267,39 @@ class DriverHomePage extends StatefulWidget {
   State<DriverHomePage> createState() => _DriverHomePageState();
 }
 
+class _BinsSource {
+  const _BinsSource({
+    required this.label,
+    required this.query,
+    this.writableCollection,
+  });
+
+  final String label;
+  final Query<Map<String, dynamic>> query;
+  final CollectionReference<Map<String, dynamic>>? writableCollection;
+}
+
 class _DriverHomePageState extends State<DriverHomePage> {
-  final List<BinStop> _bins = [
-    BinStop(id: 'B-01', name: 'Colombo Fort', position: const LatLng(6.9344, 79.8428), status: BinStatus.full),
-    BinStop(
-      id: 'B-02',
-      name: 'Pettah Market',
-      position: const LatLng(6.9398, 79.8529),
-      status: BinStatus.almostFull,
-    ),
-    BinStop(id: 'B-03', name: 'Maradana', position: const LatLng(6.9271, 79.8649), status: BinStatus.empty),
-    BinStop(
-      id: 'B-04',
-      name: 'Bambalapitiya',
-      position: const LatLng(6.8939, 79.8553),
-      status: BinStatus.almostFull,
-    ),
-    BinStop(id: 'B-05', name: 'Wellawatte', position: const LatLng(6.8741, 79.8604), status: BinStatus.full),
+  static const List<String> _candidateBinsCollections = [
+    'bins',
+    'bin',
+    'wasteBins',
+    'waste_bins',
+    'garbageBins',
+    'garbage_bins',
+    'smartBins',
+    'binStops',
   ];
+  static const Set<String> _legacyHardcodedBinIds = {'B-01', 'B-02', 'B-03', 'B-04', 'B-05'};
+  static const Set<String> _legacyHardcodedBinNames = {
+    'Colombo Fort',
+    'Pettah Market',
+    'Maradana',
+    'Bambalapitiya',
+    'Wellawatte',
+  };
+
+  final List<BinStop> _bins = [];
 
   final List<RouteNotification> _notifications = [
     RouteNotification(
@@ -317,6 +316,12 @@ class _DriverHomePageState extends State<DriverHomePage> {
 
   final ImagePicker _imagePicker = ImagePicker();
   final LatLng _depot = const LatLng(6.9271, 79.8612);
+  Query<Map<String, dynamic>>? _binsQuery;
+  CollectionReference<Map<String, dynamic>>? _writableBinsCollection;
+  String _activeBinsSource = 'bins';
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _binsSubscription;
+  bool _isBinsLoading = true;
+  String? _binsSyncMessage;
 
   LatLng? _truckLocation;
   int _tabIndex = 0;
@@ -325,6 +330,250 @@ class _DriverHomePageState extends State<DriverHomePage> {
       _bins.where((b) => b.status == BinStatus.full || b.status == BinStatus.almostFull).toList();
 
   BinStop? get _nextBin => _pendingBins.isEmpty ? null : _pendingBins.first;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeBinsSync();
+  }
+
+  @override
+  void dispose() {
+    _binsSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initializeBinsSync() async {
+    try {
+      final firestore = FirebaseFirestore.instance;
+      final bestSource = await _findBestBinsSource(firestore);
+      _activeBinsSource = bestSource.label;
+      _binsQuery = bestSource.query;
+      _writableBinsCollection = bestSource.writableCollection;
+
+      await _cleanupLegacyHardcodedBins();
+
+      final snapshot = await _binsQuery!.get();
+      final parsed = _binsFromSnapshot(snapshot.docs);
+      debugPrint('Firestore bins source: $_activeBinsSource, docs: ${parsed.length}');
+      if (!mounted) return;
+      setState(() {
+        _bins
+          ..clear()
+          ..addAll(parsed);
+        _isBinsLoading = false;
+        _binsSyncMessage = parsed.isEmpty
+            ? 'No bin documents found in Firestore source $_activeBinsSource.'
+            : 'Live source: $_activeBinsSource';
+      });
+
+      _binsSubscription = _binsQuery!.snapshots().listen((event) {
+        final loadedBins = _binsFromSnapshot(event.docs);
+        if (!mounted) return;
+        setState(() {
+          _bins
+            ..clear()
+            ..addAll(loadedBins);
+          _isBinsLoading = false;
+          _binsSyncMessage = loadedBins.isEmpty
+              ? 'No bin documents found in Firestore source $_activeBinsSource.'
+              : 'Live source: $_activeBinsSource';
+        });
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _bins.clear();
+        _isBinsLoading = false;
+        _binsSyncMessage = 'Failed to sync with Cloud Firestore: $error';
+      });
+    }
+  }
+
+  Future<_BinsSource> _findBestBinsSource(FirebaseFirestore firestore) async {
+    final sources = <_BinsSource>[];
+
+    for (final collectionName in _candidateBinsCollections) {
+      final collection = firestore.collection(collectionName);
+      sources.add(
+        _BinsSource(
+          label: 'collection:$collectionName',
+          query: collection,
+          writableCollection: collection,
+        ),
+      );
+      sources.add(
+        _BinsSource(
+          label: 'collectionGroup:$collectionName',
+          query: firestore.collectionGroup(collectionName),
+        ),
+      );
+    }
+
+    _BinsSource bestSource = sources.first;
+    int bestCount = -1;
+
+    for (final source in sources) {
+      final snapshot = await source.query.limit(200).get();
+      final count = _binsFromSnapshot(snapshot.docs).length;
+      debugPrint('Firestore candidate ${source.label} -> $count docs');
+      if (count > bestCount) {
+        bestCount = count;
+        bestSource = source;
+      }
+    }
+
+    return bestSource;
+  }
+
+  Future<void> _cleanupLegacyHardcodedBins() async {
+    final collection = _writableBinsCollection;
+    if (collection == null) return;
+
+    final snapshot = await collection.get();
+    final batch = FirebaseFirestore.instance.batch();
+    var deleteCount = 0;
+
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final id = doc.id;
+      final name = data['name']?.toString();
+
+      final isLegacyById = _legacyHardcodedBinIds.contains(id);
+      final isLegacyByName = name != null && _legacyHardcodedBinNames.contains(name);
+
+      if (isLegacyById || isLegacyByName) {
+        batch.delete(doc.reference);
+        deleteCount++;
+      }
+    }
+
+    if (deleteCount > 0) {
+      await batch.commit();
+      debugPrint('Removed $deleteCount legacy hardcoded bins from Firestore.');
+    }
+  }
+
+  List<BinStop> _binsFromSnapshot(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final bins = <BinStop>[];
+
+    for (final doc in docs) {
+      final mapped = _binFromMap(doc.id, doc.data());
+      if (_isLegacyHardcodedBin(mapped.id, mapped.name)) {
+        continue;
+      }
+      bins.add(mapped);
+    }
+
+    bins.sort((a, b) => a.id.compareTo(b.id));
+    return bins;
+  }
+
+  BinStop _binFromMap(String fallbackId, Map<dynamic, dynamic> map) {
+    final statusRaw = map['status']?.toString() ?? BinStatus.empty.name;
+    final issueRaw = map['issue']?.toString();
+    final locationRaw = map['location'];
+    final locationMap = locationRaw is Map ? Map<dynamic, dynamic>.from(locationRaw) : null;
+    final locationGeoPoint = locationRaw is GeoPoint ? locationRaw : null;
+    final geoPoint = map['geoPoint'] is GeoPoint ? map['geoPoint'] as GeoPoint : null;
+    final lat =
+      (map['lat'] as num?)?.toDouble() ??
+      (map['latitude'] as num?)?.toDouble() ??
+      (locationMap?['lat'] as num?)?.toDouble() ??
+      (locationMap?['latitude'] as num?)?.toDouble() ??
+      locationGeoPoint?.latitude ??
+      geoPoint?.latitude ??
+      0;
+    final lng =
+      (map['lng'] as num?)?.toDouble() ??
+      (map['lon'] as num?)?.toDouble() ??
+      (map['longitude'] as num?)?.toDouble() ??
+      (locationMap?['lng'] as num?)?.toDouble() ??
+      (locationMap?['lon'] as num?)?.toDouble() ??
+      (locationMap?['longitude'] as num?)?.toDouble() ??
+      locationGeoPoint?.longitude ??
+      geoPoint?.longitude ??
+      0;
+
+    return BinStop(
+      id: map['id']?.toString() ?? fallbackId,
+      name: map['name']?.toString() ?? fallbackId,
+      position: LatLng(lat, lng),
+      status: _parseStatus(statusRaw),
+      issue: issueRaw == null
+          ? null
+          : _parseIssue(issueRaw),
+      photoPath: map['photoPath']?.toString(),
+      collectedAt: map['collectedAt'] == null
+          ? null
+          : DateTime.tryParse(map['collectedAt'].toString()),
+    );
+  }
+
+  bool _isLegacyHardcodedBin(String id, String name) {
+    return _legacyHardcodedBinIds.contains(id) || _legacyHardcodedBinNames.contains(name);
+  }
+
+  BinStatus _parseStatus(String raw) {
+    final normalized = raw.trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '');
+    switch (normalized) {
+      case 'full':
+        return BinStatus.full;
+      case 'almostfull':
+      case 'nearfull':
+        return BinStatus.almostFull;
+      case 'collected':
+      case 'done':
+        return BinStatus.collected;
+      default:
+        return BinStatus.empty;
+    }
+  }
+
+  BinIssueType _parseIssue(String raw) {
+    final normalized = raw.trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '');
+    switch (normalized) {
+      case 'damaged':
+      case 'bindamaged':
+        return BinIssueType.damaged;
+      case 'roadblocked':
+      case 'blocked':
+        return BinIssueType.roadBlocked;
+      default:
+        return BinIssueType.notAccessible;
+    }
+  }
+
+  Map<String, dynamic> _binToMap(BinStop bin) {
+    return {
+      'id': bin.id,
+      'name': bin.name,
+      'location': {
+        'lat': bin.position.latitude,
+        'lng': bin.position.longitude,
+      },
+      'lat': bin.position.latitude,
+      'lng': bin.position.longitude,
+      'status': bin.status.name,
+      'issue': bin.issue?.name,
+      'photoPath': bin.photoPath,
+      'collectedAt': bin.collectedAt?.toIso8601String(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  Future<void> _saveBin(BinStop bin) async {
+    final binsCollection = _writableBinsCollection;
+    if (binsCollection == null) return;
+    try {
+      await binsCollection.doc(bin.id).set(_binToMap(bin), SetOptions(merge: true));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save bin update to Cloud Firestore source $_activeBinsSource.')),
+      );
+    }
+  }
 
   Future<void> _openNavigationToNextBin() async {
     final next = _nextBin;
@@ -383,6 +632,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
       bin.status = BinStatus.collected;
       bin.collectedAt = DateTime.now();
     });
+    _saveBin(bin);
   }
 
   Future<void> _showReportIssueSheet(BinStop bin) async {
@@ -472,6 +722,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
                           bin.issue = selectedIssue;
                           bin.photoPath = photoPath;
                         });
+                        _saveBin(bin);
                         Navigator.of(context).pop();
                       },
                       child: const Text('Save Report'),
@@ -529,6 +780,36 @@ class _DriverHomePageState extends State<DriverHomePage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_isBinsLoading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 12),
+                    Text('Loading bin data from Cloud Firestore...'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (_binsSyncMessage != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(_binsSyncMessage!),
+              ),
+            ),
+          ),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -602,6 +883,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
         const SizedBox(height: 12),
         Text('Bins', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
+        if (_bins.isEmpty)
+          const Card(
+            child: ListTile(
+              title: Text('No bins found in Cloud Firestore'),
+              subtitle: Text('Add bin documents to your Firestore collection to display them here.'),
+            ),
+          ),
         ..._bins.map(_buildBinTile),
       ],
     );
