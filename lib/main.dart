@@ -31,7 +31,9 @@ Future<void> _initializeFirebase() async {
     debugPrint('Firebase connected');
   } on FirebaseException catch (error) {
     debugPrint('Firebase initialization failed: ${error.message}');
-    debugPrint('Add platform Firebase config files (google-services.json / GoogleService-Info.plist).');
+    debugPrint(
+      'Add platform Firebase config files (google-services.json / GoogleService-Info.plist).',
+    );
   } catch (error) {
     debugPrint('Firebase initialization failed: $error');
   }
@@ -42,7 +44,11 @@ enum BinStatus { empty, almostFull, full, collected }
 enum BinIssueType { damaged, roadBlocked, notAccessible }
 
 class RouteNotification {
-  const RouteNotification({required this.title, required this.message, required this.time});
+  const RouteNotification({
+    required this.title,
+    required this.message,
+    required this.time,
+  });
 
   final String title;
   final String message;
@@ -86,7 +92,9 @@ class _SmartWasteDriverAppState extends State<SmartWasteDriverApp> {
 
   void _toggleTheme() {
     setState(() {
-      _themeMode = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+      _themeMode = _themeMode == ThemeMode.light
+          ? ThemeMode.dark
+          : ThemeMode.light;
     });
   }
 
@@ -114,7 +122,10 @@ class _SmartWasteDriverAppState extends State<SmartWasteDriverApp> {
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green, brightness: Brightness.dark),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.green,
+          brightness: Brightness.dark,
+        ),
         useMaterial3: true,
       ),
       themeMode: _themeMode,
@@ -177,7 +188,8 @@ class _LoginPageState extends State<LoginPage> {
   void _submitLogin() {
     final username = _usernameController.text.trim();
     final password = _passwordController.text.trim();
-    if (username != widget.defaultUsername || password != widget.defaultPassword) {
+    if (username != widget.defaultUsername ||
+        password != widget.defaultPassword) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Invalid username or password.')),
       );
@@ -195,7 +207,9 @@ class _LoginPageState extends State<LoginPage> {
           IconButton(
             onPressed: widget.onToggleTheme,
             icon: Icon(widget.isDarkMode ? Icons.light_mode : Icons.dark_mode),
-            tooltip: widget.isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+            tooltip: widget.isDarkMode
+                ? 'Switch to Light Mode'
+                : 'Switch to Dark Mode',
           ),
         ],
       ),
@@ -210,9 +224,16 @@ class _LoginPageState extends State<LoginPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SvgPicture.asset('assets/images/smart_waste_logo.svg', width: 110, height: 110),
+                    SvgPicture.asset(
+                      'assets/images/smart_waste_logo.svg',
+                      width: 110,
+                      height: 110,
+                    ),
                     const SizedBox(height: 16),
-                    Text('Driver Login', style: Theme.of(context).textTheme.titleLarge),
+                    Text(
+                      'Driver Login',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                     const SizedBox(height: 16),
                     TextField(
                       controller: _usernameController,
@@ -290,7 +311,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
     'smartBins',
     'binStops',
   ];
-  static const Set<String> _legacyHardcodedBinIds = {'B-01', 'B-02', 'B-03', 'B-04', 'B-05'};
+  static const Set<String> _legacyHardcodedBinIds = {
+    'B-01',
+    'B-02',
+    'B-03',
+    'B-04',
+    'B-05',
+  };
   static const Set<String> _legacyHardcodedBinNames = {
     'Colombo Fort',
     'Pettah Market',
@@ -326,8 +353,11 @@ class _DriverHomePageState extends State<DriverHomePage> {
   LatLng? _truckLocation;
   int _tabIndex = 0;
 
-  List<BinStop> get _pendingBins =>
-      _bins.where((b) => b.status == BinStatus.full || b.status == BinStatus.almostFull).toList();
+  List<BinStop> get _pendingBins => _bins
+      .where(
+        (b) => b.status == BinStatus.full || b.status == BinStatus.almostFull,
+      )
+      .toList();
 
   BinStop? get _nextBin => _pendingBins.isEmpty ? null : _pendingBins.first;
 
@@ -355,7 +385,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
 
       final snapshot = await _binsQuery!.get();
       final parsed = _binsFromSnapshot(snapshot.docs);
-      debugPrint('Firestore bins source: $_activeBinsSource, docs: ${parsed.length}');
+      debugPrint(
+        'Firestore bins source: $_activeBinsSource, docs: ${parsed.length}',
+      );
       if (!mounted) return;
       setState(() {
         _bins
@@ -440,7 +472,8 @@ class _DriverHomePageState extends State<DriverHomePage> {
       final name = data['name']?.toString();
 
       final isLegacyById = _legacyHardcodedBinIds.contains(id);
-      final isLegacyByName = name != null && _legacyHardcodedBinNames.contains(name);
+      final isLegacyByName =
+          name != null && _legacyHardcodedBinNames.contains(name);
 
       if (isLegacyById || isLegacyByName) {
         batch.delete(doc.reference);
@@ -454,7 +487,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
     }
   }
 
-  List<BinStop> _binsFromSnapshot(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+  List<BinStop> _binsFromSnapshot(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
     final bins = <BinStop>[];
 
     for (final doc in docs) {
@@ -470,39 +505,43 @@ class _DriverHomePageState extends State<DriverHomePage> {
   }
 
   BinStop _binFromMap(String fallbackId, Map<dynamic, dynamic> map) {
-    final statusRaw = map['status']?.toString() ?? BinStatus.empty.name;
+    final statusRaw = map['status']?.toString();
+    final fillLevelRaw =
+        map['fillLevel'] ?? map['filllevel'] ?? map['fill_level'];
     final issueRaw = map['issue']?.toString();
     final locationRaw = map['location'];
-    final locationMap = locationRaw is Map ? Map<dynamic, dynamic>.from(locationRaw) : null;
+    final locationMap = locationRaw is Map
+        ? Map<dynamic, dynamic>.from(locationRaw)
+        : null;
     final locationGeoPoint = locationRaw is GeoPoint ? locationRaw : null;
-    final geoPoint = map['geoPoint'] is GeoPoint ? map['geoPoint'] as GeoPoint : null;
+    final geoPoint = map['geoPoint'] is GeoPoint
+        ? map['geoPoint'] as GeoPoint
+        : null;
     final lat =
-      (map['lat'] as num?)?.toDouble() ??
-      (map['latitude'] as num?)?.toDouble() ??
-      (locationMap?['lat'] as num?)?.toDouble() ??
-      (locationMap?['latitude'] as num?)?.toDouble() ??
-      locationGeoPoint?.latitude ??
-      geoPoint?.latitude ??
-      0;
+        (map['lat'] as num?)?.toDouble() ??
+        (map['latitude'] as num?)?.toDouble() ??
+        (locationMap?['lat'] as num?)?.toDouble() ??
+        (locationMap?['latitude'] as num?)?.toDouble() ??
+        locationGeoPoint?.latitude ??
+        geoPoint?.latitude ??
+        0;
     final lng =
-      (map['lng'] as num?)?.toDouble() ??
-      (map['lon'] as num?)?.toDouble() ??
-      (map['longitude'] as num?)?.toDouble() ??
-      (locationMap?['lng'] as num?)?.toDouble() ??
-      (locationMap?['lon'] as num?)?.toDouble() ??
-      (locationMap?['longitude'] as num?)?.toDouble() ??
-      locationGeoPoint?.longitude ??
-      geoPoint?.longitude ??
-      0;
+        (map['lng'] as num?)?.toDouble() ??
+        (map['lon'] as num?)?.toDouble() ??
+        (map['longitude'] as num?)?.toDouble() ??
+        (locationMap?['lng'] as num?)?.toDouble() ??
+        (locationMap?['lon'] as num?)?.toDouble() ??
+        (locationMap?['longitude'] as num?)?.toDouble() ??
+        locationGeoPoint?.longitude ??
+        geoPoint?.longitude ??
+        0;
 
     return BinStop(
       id: map['id']?.toString() ?? fallbackId,
       name: map['name']?.toString() ?? fallbackId,
       position: LatLng(lat, lng),
-      status: _parseStatus(statusRaw),
-      issue: issueRaw == null
-          ? null
-          : _parseIssue(issueRaw),
+      status: _parseStatus(statusRaw, fillLevelRaw),
+      issue: issueRaw == null ? null : _parseIssue(issueRaw),
       photoPath: map['photoPath']?.toString(),
       collectedAt: map['collectedAt'] == null
           ? null
@@ -511,27 +550,54 @@ class _DriverHomePageState extends State<DriverHomePage> {
   }
 
   bool _isLegacyHardcodedBin(String id, String name) {
-    return _legacyHardcodedBinIds.contains(id) || _legacyHardcodedBinNames.contains(name);
+    return _legacyHardcodedBinIds.contains(id) ||
+        _legacyHardcodedBinNames.contains(name);
   }
 
-  BinStatus _parseStatus(String raw) {
-    final normalized = raw.trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '');
+  BinStatus _parseStatus(String? raw, dynamic fillLevelRaw) {
+    final normalized =
+        raw?.trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '') ?? '';
     switch (normalized) {
+      case 'critical':
+      case 'overflow':
       case 'full':
         return BinStatus.full;
       case 'almostfull':
       case 'nearfull':
+      case 'warning':
         return BinStatus.almostFull;
       case 'collected':
       case 'done':
         return BinStatus.collected;
-      default:
+      case 'empty':
         return BinStatus.empty;
+      default:
+        return _statusFromFillLevel(fillLevelRaw);
     }
   }
 
+  BinStatus _statusFromFillLevel(dynamic raw) {
+    final fillLevel = raw is num
+        ? raw.toDouble()
+        : double.tryParse(raw?.toString() ?? '');
+    if (fillLevel == null) {
+      return BinStatus.empty;
+    }
+    if (fillLevel >= 90) {
+      return BinStatus.full;
+    }
+    if (fillLevel >= 70) {
+      return BinStatus.almostFull;
+    }
+    return BinStatus.empty;
+  }
+
   BinIssueType _parseIssue(String raw) {
-    final normalized = raw.trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '');
+    final normalized = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(' ', '')
+        .replaceAll('_', '');
     switch (normalized) {
       case 'damaged':
       case 'bindamaged':
@@ -548,10 +614,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
     return {
       'id': bin.id,
       'name': bin.name,
-      'location': {
-        'lat': bin.position.latitude,
-        'lng': bin.position.longitude,
-      },
+      'location': {'lat': bin.position.latitude, 'lng': bin.position.longitude},
       'lat': bin.position.latitude,
       'lng': bin.position.longitude,
       'status': bin.status.name,
@@ -566,11 +629,17 @@ class _DriverHomePageState extends State<DriverHomePage> {
     final binsCollection = _writableBinsCollection;
     if (binsCollection == null) return;
     try {
-      await binsCollection.doc(bin.id).set(_binToMap(bin), SetOptions(merge: true));
+      await binsCollection
+          .doc(bin.id)
+          .set(_binToMap(bin), SetOptions(merge: true));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to save bin update to Cloud Firestore source $_activeBinsSource.')),
+        SnackBar(
+          content: Text(
+            'Failed to save bin update to Cloud Firestore source $_activeBinsSource.',
+          ),
+        ),
       );
     }
   }
@@ -604,7 +673,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
     if (!serviceEnabled) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enable location service to track truck GPS.')),
+        const SnackBar(
+          content: Text('Enable location service to track truck GPS.'),
+        ),
       );
       return;
     }
@@ -613,7 +684,8 @@ class _DriverHomePageState extends State<DriverHomePage> {
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Location permission denied.')),
@@ -646,7 +718,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             Future<void> pickPhoto() async {
-              final photo = await _imagePicker.pickImage(source: ImageSource.camera);
+              final photo = await _imagePicker.pickImage(
+                source: ImageSource.camera,
+              );
               if (photo == null) return;
               setModalState(() {
                 photoPath = photo.path;
@@ -664,7 +738,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Report Issue - ${bin.id}', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Report Issue - ${bin.id}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<BinIssueType>(
                     initialValue: selectedIssue,
@@ -673,20 +750,29 @@ class _DriverHomePageState extends State<DriverHomePage> {
                       border: OutlineInputBorder(),
                     ),
                     items: const [
-                      DropdownMenuItem(value: BinIssueType.damaged, child: Text('Bin damaged')),
-                      DropdownMenuItem(value: BinIssueType.roadBlocked, child: Text('Road blocked')),
+                      DropdownMenuItem(
+                        value: BinIssueType.damaged,
+                        child: Text('Bin damaged'),
+                      ),
+                      DropdownMenuItem(
+                        value: BinIssueType.roadBlocked,
+                        child: Text('Road blocked'),
+                      ),
                       DropdownMenuItem(
                         value: BinIssueType.notAccessible,
                         child: Text('Bin not accessible'),
                       ),
                     ],
-                    onChanged: (value) => setModalState(() => selectedIssue = value),
+                    onChanged: (value) =>
+                        setModalState(() => selectedIssue = value),
                   ),
                   const SizedBox(height: 4),
                   OutlinedButton.icon(
                     onPressed: pickPhoto,
                     icon: const Icon(Icons.camera_alt),
-                    label: Text(photoPath == null ? 'Upload Photo' : 'Photo Added'),
+                    label: Text(
+                      photoPath == null ? 'Upload Photo' : 'Photo Added',
+                    ),
                   ),
                   if (photoPath != null)
                     Padding(
@@ -752,7 +838,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
           IconButton(
             onPressed: widget.onToggleTheme,
             icon: Icon(widget.isDarkMode ? Icons.light_mode : Icons.dark_mode),
-            tooltip: widget.isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+            tooltip: widget.isDarkMode
+                ? 'Switch to Light Mode'
+                : 'Switch to Dark Mode',
           ),
           IconButton(
             onPressed: widget.onLogout,
@@ -768,7 +856,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.route), label: 'Route'),
           NavigationDestination(icon: Icon(Icons.summarize), label: 'Summary'),
-          NavigationDestination(icon: Icon(Icons.notifications), label: 'Alerts'),
+          NavigationDestination(
+            icon: Icon(Icons.notifications),
+            label: 'Alerts',
+          ),
         ],
       ),
     );
@@ -861,7 +952,11 @@ class _DriverHomePageState extends State<DriverHomePage> {
                       point: truckPoint,
                       width: 52,
                       height: 52,
-                      child: const Icon(Icons.local_shipping, size: 34, color: Colors.indigo),
+                      child: const Icon(
+                        Icons.local_shipping,
+                        size: 34,
+                        color: Colors.indigo,
+                      ),
                     ),
                     ..._bins.map(
                       (bin) => Marker(
@@ -869,8 +964,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
                         width: 52,
                         height: 52,
                         child: Tooltip(
-                          message: '${bin.id} • ${bin.name} (${_statusLabel(bin.status)})',
-                          child: Icon(Icons.delete, color: _statusColor(bin.status), size: 30),
+                          message:
+                              '${bin.id} • ${bin.name} (${_statusLabel(bin.status)})',
+                          child: Icon(
+                            Icons.delete,
+                            color: _statusColor(bin.status),
+                            size: 30,
+                          ),
                         ),
                       ),
                     ),
@@ -887,7 +987,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
           const Card(
             child: ListTile(
               title: Text('No bins found in Cloud Firestore'),
-              subtitle: Text('Add bin documents to your Firestore collection to display them here.'),
+              subtitle: Text(
+                'Add bin documents to your Firestore collection to display them here.',
+              ),
             ),
           ),
         ..._bins.map(_buildBinTile),
@@ -898,7 +1000,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
   Widget _buildBinTile(BinStop bin) {
     return Card(
       child: ListTile(
-        leading: CircleAvatar(backgroundColor: _statusColor(bin.status), child: Text(bin.id.split('-').last)),
+        leading: CircleAvatar(
+          backgroundColor: _statusColor(bin.status),
+          child: Text(bin.id.split('-').last),
+        ),
         title: Text('${bin.id} • ${bin.name}'),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -923,15 +1028,22 @@ class _DriverHomePageState extends State<DriverHomePage> {
   }
 
   Widget _buildSummaryTab(BuildContext context) {
-    final collected = _bins.where((b) => b.status == BinStatus.collected).length;
+    final collected = _bins
+        .where((b) => b.status == BinStatus.collected)
+        .length;
     final full = _bins.where((b) => b.status == BinStatus.full).length;
-    final almostFull = _bins.where((b) => b.status == BinStatus.almostFull).length;
+    final almostFull = _bins
+        .where((b) => b.status == BinStatus.almostFull)
+        .length;
     final empty = _bins.where((b) => b.status == BinStatus.empty).length;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Daily Collection Summary', style: Theme.of(context).textTheme.titleLarge),
+        Text(
+          'Daily Collection Summary',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
         const SizedBox(height: 12),
         _summaryCard('Collected', collected, Colors.green),
         _summaryCard('Pending Full', full, Colors.red),
@@ -946,7 +1058,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
       child: ListTile(
         leading: CircleAvatar(backgroundColor: color),
         title: Text(title),
-        trailing: Text('$value', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        trailing: Text(
+          '$value',
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
       ),
     );
   }
@@ -957,7 +1072,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
       children: [
         Row(
           children: [
-            Text('Notifications', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'Notifications',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const Spacer(),
             FilledButton.icon(
               onPressed: () {
@@ -983,7 +1101,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
             child: ListTile(
               leading: const Icon(Icons.notifications_active),
               title: Text(notice.title),
-              subtitle: Text('${notice.message}\n${notice.time.hour.toString().padLeft(2, '0')}:${notice.time.minute.toString().padLeft(2, '0')}'),
+              subtitle: Text(
+                '${notice.message}\n${notice.time.hour.toString().padLeft(2, '0')}:${notice.time.minute.toString().padLeft(2, '0')}',
+              ),
             ),
           ),
         ),
