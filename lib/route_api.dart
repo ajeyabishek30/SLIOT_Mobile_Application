@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
-const String baseUrl = 'http://10.10.13.64:8000';
+const String baseUrl = 'http://10.10.28.137:8000';
 
 class NoRouteYetException implements Exception {
   const NoRouteYetException();
@@ -13,7 +13,7 @@ class NoRouteYetException implements Exception {
 }
 
 class RouteApi {
-  static const String baseUrl = 'http://10.10.13.64:8000';
+  static const String baseUrl = 'http://10.10.28.137:8000';
 
   Future<Map<String, dynamic>> refreshOptimizedRoute() async {
     final res = await http.post(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -737,16 +739,19 @@ class _DriverHomePageState extends State<DriverHomePage> {
 
       final routeUri = Uri.parse(mapLink);
 
-      final points = _parseGoogleMapsRoutePoints(routeUri);
-      if (points.length < 2) {
+      final waypoints = _parseGoogleMapsRoutePoints(routeUri);
+      if (waypoints.length < 2) {
         throw Exception('Optimized route does not contain enough points.');
       }
 
+      // Fetch actual road routing from OSRM
+      final roadPoints = await _fetchRoadRoute(waypoints);
+
       if (!mounted) return;
       setState(() {
-        _optimizedRoutePoints = points;
+        _optimizedRoutePoints = roadPoints;
         _optimizedRouteMessage =
-            'Optimized path loaded (${points.length} points).';
+            'Optimized path loaded (${roadPoints.length} points following roads).';
       });
       _fitMapToOptimizedRoute();
     } catch (error) {
@@ -761,6 +766,60 @@ class _DriverHomePageState extends State<DriverHomePage> {
         _isRouteLoading = false;
       });
     }
+  }
+
+  Future<List<LatLng>> _fetchRoadRoute(List<LatLng> waypoints) async {
+    if (waypoints.length < 2) return waypoints;
+
+    final allRoutePoints = <LatLng>[];
+
+    // Fetch route between each pair of consecutive waypoints
+    for (int i = 0; i < waypoints.length - 1; i++) {
+      final start = waypoints[i];
+      final end = waypoints[i + 1];
+
+      try {
+        final coordinates =
+            '${start.longitude},${start.latitude};${end.longitude},${end.latitude}';
+        final url = Uri.parse(
+          'https://router.project-osrm.org/route/v1/driving/$coordinates?overview=full&geometries=geojson',
+        );
+
+        final response = await http.get(url);
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          final routes = data['routes'] as List<dynamic>?;
+          if (routes != null && routes.isNotEmpty) {
+            final route = routes[0] as Map<String, dynamic>;
+            final geometry = route['geometry'] as Map<String, dynamic>?;
+            final coords = geometry?['coordinates'] as List<dynamic>?;
+
+            if (coords != null) {
+              // Skip first point if not the first segment to avoid duplicates
+              final startIdx = i == 0 ? 0 : 1;
+              for (int j = startIdx; j < coords.length; j++) {
+                final coord = coords[j] as List<dynamic>;
+                // OSRM returns [longitude, latitude]
+                allRoutePoints.add(
+                  LatLng(coord[1] as double, coord[0] as double),
+                );
+              }
+            }
+          }
+        } else {
+          // If OSRM fails, fall back to straight line
+          if (i == 0) allRoutePoints.add(start);
+          allRoutePoints.add(end);
+        }
+      } catch (e) {
+        // On error, fall back to straight line
+        debugPrint('OSRM routing error: $e');
+        if (i == 0) allRoutePoints.add(start);
+        allRoutePoints.add(end);
+      }
+    }
+
+    return allRoutePoints.isEmpty ? waypoints : allRoutePoints;
   }
 
   void _fitMapToOptimizedRoute() {
@@ -1119,8 +1178,8 @@ class _DriverHomePageState extends State<DriverHomePage> {
                     polylines: [
                       Polyline(
                         points: _optimizedRoutePoints,
-                        strokeWidth: 5,
-                        color: Theme.of(context).colorScheme.primary,
+                        strokeWidth: 4,
+                        color: Colors.blue.shade700,
                       ),
                     ],
                   ),
