@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'firebase_options.dart';
+import 'route_api.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -342,6 +343,8 @@ class _DriverHomePageState extends State<DriverHomePage> {
   ];
 
   final ImagePicker _imagePicker = ImagePicker();
+  final MapController _mapController = MapController();
+  final RouteApi _routeApi = RouteApi();
   final LatLng _depot = const LatLng(6.9271, 79.8612);
   Query<Map<String, dynamic>>? _binsQuery;
   CollectionReference<Map<String, dynamic>>? _writableBinsCollection;
@@ -349,6 +352,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _binsSubscription;
   bool _isBinsLoading = true;
   String? _binsSyncMessage;
+  bool _isRouteLoading = false;
+  String? _optimizedRouteMessage;
+  List<LatLng> _optimizedRoutePoints = [];
+  bool _isMapReady = false;
 
   LatLng? _truckLocation;
   int _tabIndex = 0;
@@ -365,11 +372,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
   void initState() {
     super.initState();
     _initializeBinsSync();
+    _loadOptimizedRoute();
   }
 
   @override
   void dispose() {
     _binsSubscription?.cancel();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -699,6 +708,137 @@ class _DriverHomePageState extends State<DriverHomePage> {
     });
   }
 
+  Future<void> _loadOptimizedRoute({bool refreshFirst = false}) async {
+    setState(() {
+      _isRouteLoading = true;
+      _optimizedRouteMessage = null;
+    });
+
+    try {
+      if (refreshFirst) {
+        await _routeApi.refreshOptimizedRoute();
+      }
+
+      Map<String, dynamic> latest;
+      try {
+        latest = await _routeApi.getLatestRoute();
+      } on NoRouteYetException {
+        if (refreshFirst) {
+          rethrow;
+        }
+        await _routeApi.refreshOptimizedRoute();
+        latest = await _routeApi.getLatestRoute();
+      }
+
+      final mapLink = latest['google_maps_link']?.toString();
+      if (mapLink == null || mapLink.isEmpty) {
+        throw Exception('No google_maps_link in response.');
+      }
+
+      final routeUri = Uri.parse(mapLink);
+
+      final points = _parseGoogleMapsRoutePoints(routeUri);
+      if (points.length < 2) {
+        throw Exception('Optimized route does not contain enough points.');
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _optimizedRoutePoints = points;
+        _optimizedRouteMessage =
+            'Optimized path loaded (${points.length} points).';
+      });
+      _fitMapToOptimizedRoute();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _optimizedRoutePoints = [];
+        _optimizedRouteMessage = 'Failed to load optimized path: $error';
+      });
+    } finally {
+      if (!mounted) return;
+      setState(() {
+        _isRouteLoading = false;
+      });
+    }
+  }
+
+  void _fitMapToOptimizedRoute() {
+    if (!_isMapReady || _optimizedRoutePoints.length < 2) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isMapReady || _optimizedRoutePoints.length < 2) {
+        return;
+      }
+      _mapController.fitCamera(
+        CameraFit.coordinates(
+          coordinates: _optimizedRoutePoints,
+          padding: const EdgeInsets.all(32),
+          maxZoom: 16,
+        ),
+      );
+    });
+  }
+
+  List<LatLng> _parseGoogleMapsRoutePoints(Uri routeUri) {
+    final origin = _parseLatLng(routeUri.queryParameters['origin']);
+    final destination = _parseLatLng(routeUri.queryParameters['destination']);
+    final waypointsRaw = routeUri.queryParameters['waypoints'];
+
+    if (origin == null || destination == null) {
+      return const [];
+    }
+
+    final points = <LatLng>[origin];
+
+    if (waypointsRaw != null && waypointsRaw.trim().isNotEmpty) {
+      final waypointEntries = waypointsRaw
+          .split('|')
+          .where((entry) => entry.trim().isNotEmpty);
+      for (final entry in waypointEntries) {
+        final parsed = _parseLatLng(entry);
+        if (parsed != null) {
+          points.add(parsed);
+        }
+      }
+    }
+
+    points.add(destination);
+    return points;
+  }
+
+  LatLng? _parseLatLng(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return null;
+    }
+
+    final parts = value.split(',');
+    if (parts.length != 2) {
+      return null;
+    }
+
+    final lat = double.tryParse(parts[0].trim());
+    final lng = double.tryParse(parts[1].trim());
+    if (lat == null || lng == null) {
+      return null;
+    }
+
+    return LatLng(lat, lng);
+  }
+
+  Future<void> _openOptimizedPathInMaps() async {
+    try {
+      await _routeApi.openOptimizedRoute();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open optimized route URL: $error')),
+      );
+    }
+  }
+
   void _markCollected(BinStop bin) {
     setState(() {
       bin.status = BinStatus.collected;
@@ -913,6 +1053,10 @@ class _DriverHomePageState extends State<DriverHomePage> {
                 ),
                 const SizedBox(height: 4),
                 const Text('Assigned Route: CMB-2026-02 (Today)'),
+                if (_optimizedRouteMessage != null) ...[
+                  const SizedBox(height: 4),
+                  Text(_optimizedRouteMessage!),
+                ],
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -928,6 +1072,22 @@ class _DriverHomePageState extends State<DriverHomePage> {
                       icon: const Icon(Icons.gps_fixed),
                       label: const Text('Update Truck GPS'),
                     ),
+                    OutlinedButton.icon(
+                      onPressed: _isRouteLoading
+                          ? null
+                          : () => _loadOptimizedRoute(refreshFirst: true),
+                      icon: const Icon(Icons.sync),
+                      label: Text(
+                        _isRouteLoading
+                            ? 'Loading Path...'
+                            : 'Refresh Optimized Path',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _openOptimizedPathInMaps,
+                      icon: const Icon(Icons.map),
+                      label: const Text('Open Optimized URL'),
+                    ),
                   ],
                 ),
               ],
@@ -940,12 +1100,30 @@ class _DriverHomePageState extends State<DriverHomePage> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: FlutterMap(
-              options: MapOptions(initialCenter: truckPoint, initialZoom: 12.8),
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: truckPoint,
+                initialZoom: 12.8,
+                onMapReady: () {
+                  _isMapReady = true;
+                  _fitMapToOptimizedRoute();
+                },
+              ),
               children: [
                 TileLayer(
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.example.sliot_mobile',
                 ),
+                if (_optimizedRoutePoints.length >= 2)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: _optimizedRoutePoints,
+                        strokeWidth: 5,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ],
+                  ),
                 MarkerLayer(
                   markers: [
                     Marker(
