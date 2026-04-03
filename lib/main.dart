@@ -27,16 +27,12 @@ Future<void> _initializeFirebase() async {
     if (kIsWeb) {
       await Firebase.initializeApp(options: DefaultFirebaseOptions.web);
       debugPrint('Firebase connected (web)');
-      return;
+    } else {
+      await Firebase.initializeApp();
+      debugPrint('Firebase connected');
     }
-
-    await Firebase.initializeApp();
-    debugPrint('Firebase connected');
   } on FirebaseException catch (error) {
     debugPrint('Firebase initialization failed: ${error.message}');
-    debugPrint(
-      'Add platform Firebase config files (google-services.json / GoogleService-Info.plist).',
-    );
   } catch (error) {
     debugPrint('Firebase initialization failed: $error');
   }
@@ -348,12 +344,33 @@ class _DriverHomePageState extends State<DriverHomePage> {
   final MapController _mapController = MapController();
   final RouteApi _routeApi = RouteApi();
   final LatLng _depot = const LatLng(6.9271, 79.8612);
+  final List<BinStop> _fallbackBins = [
+    BinStop(
+      id: 'B-01',
+      name: 'Colombo Fort',
+      position: const LatLng(6.9347, 79.8428),
+      status: BinStatus.full,
+    ),
+    BinStop(
+      id: 'B-02',
+      name: 'Pettah Market',
+      position: const LatLng(6.9340, 79.8530),
+      status: BinStatus.almostFull,
+    ),
+    BinStop(
+      id: 'B-03',
+      name: 'Maradana',
+      position: const LatLng(6.9285, 79.8636),
+      status: BinStatus.empty,
+    ),
+  ];
   Query<Map<String, dynamic>>? _binsQuery;
   CollectionReference<Map<String, dynamic>>? _writableBinsCollection;
   String _activeBinsSource = 'bins';
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _binsSubscription;
   bool _isBinsLoading = true;
   String? _binsSyncMessage;
+  bool _usingOfflineBins = false;
   bool _isRouteLoading = false;
   String? _optimizedRouteMessage;
   List<LatLng> _optimizedRoutePoints = [];
@@ -374,7 +391,6 @@ class _DriverHomePageState extends State<DriverHomePage> {
   void initState() {
     super.initState();
     _initializeBinsSync();
-    _loadOptimizedRoute();
   }
 
   @override
@@ -405,6 +421,7 @@ class _DriverHomePageState extends State<DriverHomePage> {
           ..clear()
           ..addAll(parsed);
         _isBinsLoading = false;
+        _usingOfflineBins = false;
         _binsSyncMessage = parsed.isEmpty
             ? 'No bin documents found in Firestore source $_activeBinsSource.'
             : 'Live source: $_activeBinsSource';
@@ -418,18 +435,24 @@ class _DriverHomePageState extends State<DriverHomePage> {
             ..clear()
             ..addAll(loadedBins);
           _isBinsLoading = false;
+          _usingOfflineBins = false;
           _binsSyncMessage = loadedBins.isEmpty
               ? 'No bin documents found in Firestore source $_activeBinsSource.'
               : 'Live source: $_activeBinsSource';
         });
       });
+
+      unawaited(_loadOptimizedRoute());
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _bins.clear();
+        _bins.addAll(_fallbackBins);
         _isBinsLoading = false;
-        _binsSyncMessage = 'Failed to sync with Cloud Firestore: $error';
+        _usingOfflineBins = true;
+        _binsSyncMessage = null;
       });
+      unawaited(_loadOptimizedRoute());
     }
   }
 
@@ -717,6 +740,23 @@ class _DriverHomePageState extends State<DriverHomePage> {
     });
 
     try {
+      if (_usingOfflineBins) {
+        final waypoints = _buildLocalOptimizedWaypoints();
+        if (waypoints.length < 2) {
+          throw Exception('Not enough bin points to draw a route.');
+        }
+
+        final roadPoints = await _fetchRoadRoute(waypoints);
+        if (!mounted) return;
+        setState(() {
+          _optimizedRoutePoints = roadPoints;
+          _optimizedRouteMessage =
+              'Offline optimized path loaded (${roadPoints.length} points following roads).';
+        });
+        _fitMapToOptimizedRoute();
+        return;
+      }
+
       if (refreshFirst) {
         await _routeApi.refreshOptimizedRoute();
       }
@@ -757,8 +797,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _optimizedRoutePoints = [];
-        _optimizedRouteMessage = 'Failed to load optimized path: $error';
+        _optimizedRouteMessage = _optimizedRoutePoints.length >= 2
+            ? 'Could not refresh path. Showing last loaded route.'
+            : 'Failed to load optimized path: $error';
       });
     } finally {
       if (!mounted) return;
@@ -768,12 +809,89 @@ class _DriverHomePageState extends State<DriverHomePage> {
     }
   }
 
+  List<LatLng> _buildLocalOptimizedWaypoints() {
+    final start = _truckLocation ?? _depot;
+    final remaining = _pendingBins
+        .map((b) => b.position)
+        .toList(growable: true);
+    final ordered = <LatLng>[start];
+    final distance = const Distance();
+
+    var current = start;
+    while (remaining.isNotEmpty) {
+      remaining.sort(
+        (a, b) => distance
+            .as(LengthUnit.Meter, current, a)
+            .compareTo(distance.as(LengthUnit.Meter, current, b)),
+      );
+      final next = remaining.removeAt(0);
+      ordered.add(next);
+      current = next;
+    }
+
+    return ordered;
+  }
+
   Future<List<LatLng>> _fetchRoadRoute(List<LatLng> waypoints) async {
+    if (waypoints.length < 2) return waypoints;
+
+    final cleanedWaypoints = <LatLng>[];
+    for (final point in waypoints) {
+      final isDuplicate =
+          cleanedWaypoints.isNotEmpty &&
+          cleanedWaypoints.last.latitude == point.latitude &&
+          cleanedWaypoints.last.longitude == point.longitude;
+      if (!isDuplicate) {
+        cleanedWaypoints.add(point);
+      }
+    }
+
+    if (cleanedWaypoints.length < 2) {
+      return cleanedWaypoints;
+    }
+
+    try {
+      final coordinates = cleanedWaypoints
+          .map((p) => '${p.longitude},${p.latitude}')
+          .join(';');
+      final url = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/$coordinates?overview=full&geometries=geojson&steps=false&continue_straight=true',
+      );
+
+      final response = await http.get(url);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final routes = data['routes'] as List<dynamic>?;
+        if (routes != null && routes.isNotEmpty) {
+          final route = routes.first as Map<String, dynamic>;
+          final geometry = route['geometry'] as Map<String, dynamic>?;
+          final coords = geometry?['coordinates'] as List<dynamic>?;
+
+          if (coords != null && coords.length >= 2) {
+            return coords
+                .map((coord) {
+                  final pair = coord as List<dynamic>;
+                  final lng = (pair[0] as num).toDouble();
+                  final lat = (pair[1] as num).toDouble();
+                  return LatLng(lat, lng);
+                })
+                .toList(growable: false);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('OSRM full-route error: $e');
+    }
+
+    return _fetchRoadRouteBySegments(cleanedWaypoints);
+  }
+
+  Future<List<LatLng>> _fetchRoadRouteBySegments(List<LatLng> waypoints) async {
     if (waypoints.length < 2) return waypoints;
 
     final allRoutePoints = <LatLng>[];
 
-    // Fetch route between each pair of consecutive waypoints
+    // Fallback: fetch route between each pair when full route is unavailable.
     for (int i = 0; i < waypoints.length - 1; i++) {
       final start = waypoints[i];
       final end = waypoints[i + 1];
@@ -795,24 +913,27 @@ class _DriverHomePageState extends State<DriverHomePage> {
             final coords = geometry?['coordinates'] as List<dynamic>?;
 
             if (coords != null) {
-              // Skip first point if not the first segment to avoid duplicates
+              // Skip first point if not the first segment to avoid duplicates.
               final startIdx = i == 0 ? 0 : 1;
               for (int j = startIdx; j < coords.length; j++) {
                 final coord = coords[j] as List<dynamic>;
-                // OSRM returns [longitude, latitude]
+                // OSRM returns [longitude, latitude].
                 allRoutePoints.add(
-                  LatLng(coord[1] as double, coord[0] as double),
+                  LatLng(
+                    (coord[1] as num).toDouble(),
+                    (coord[0] as num).toDouble(),
+                  ),
                 );
               }
             }
           }
         } else {
-          // If OSRM fails, fall back to straight line
+          // If OSRM fails, fall back to straight line.
           if (i == 0) allRoutePoints.add(start);
           allRoutePoints.add(end);
         }
       } catch (e) {
-        // On error, fall back to straight line
+        // On error, fall back to straight line.
         debugPrint('OSRM routing error: $e');
         if (i == 0) allRoutePoints.add(start);
         allRoutePoints.add(end);
@@ -823,6 +944,9 @@ class _DriverHomePageState extends State<DriverHomePage> {
   }
 
   void _fitMapToOptimizedRoute() {
+    if (kIsWeb) {
+      return;
+    }
     if (!_isMapReady || _optimizedRoutePoints.length < 2) {
       return;
     }
@@ -1084,13 +1208,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                     SizedBox(width: 12),
-                    Text('Loading bin data from Cloud Firestore...'),
+                    Text('Loading bin data...'),
                   ],
                 ),
               ),
             ),
           ),
-        if (_binsSyncMessage != null)
+        if (_binsSyncMessage != null && !_usingOfflineBins)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Card(
@@ -1165,7 +1289,6 @@ class _DriverHomePageState extends State<DriverHomePage> {
                 initialZoom: 12.8,
                 onMapReady: () {
                   _isMapReady = true;
-                  _fitMapToOptimizedRoute();
                 },
               ),
               children: [
@@ -1178,8 +1301,13 @@ class _DriverHomePageState extends State<DriverHomePage> {
                     polylines: [
                       Polyline(
                         points: _optimizedRoutePoints,
-                        strokeWidth: 4,
-                        color: Colors.blue.shade700,
+                        strokeWidth: 9,
+                        color: Colors.white.withValues(alpha: 0.8),
+                      ),
+                      Polyline(
+                        points: _optimizedRoutePoints,
+                        strokeWidth: 5,
+                        color: Colors.blue.shade800,
                       ),
                     ],
                   ),
